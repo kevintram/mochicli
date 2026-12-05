@@ -1,11 +1,11 @@
 # mochicli
 
+> [!WARNING]
+> ## 🤖 Completely vibe-coded with [Claude](https://claude.ai). Use at your own risk.
+
 Command-line tool for reading and writing [Mochi.cards](https://mochi.cards)
 decks and cards. Modeled on Bear's `bearcli`: scriptable, pipe-friendly, and
 safe for agents.
-
-> [!NOTE]
-> This project was vibe-coded with [Claude](https://claude.ai).
 
 ## Install
 
