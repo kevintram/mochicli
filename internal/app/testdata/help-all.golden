@@ -1,0 +1,746 @@
+OVERVIEW: Command line tool for reading and writing Mochi.cards decks and cards.
+
+USAGE: mochicli [--version] <subcommand>
+
+OPTIONS:
+  -v, --version           Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  decks                   List, create and organize decks.
+  cards                   Read, search and write cards.
+  templates               List, show and create card templates.
+  due                     List cards due for review.
+  stats                   Review statistics per deck, from the local cache.
+  sync                    Refresh the local cache used by search, list and
+                          stats.
+  mcp-server              Serve every command as an MCP tool over stdio.
+  version                 Print the version.
+
+HELP:
+  mochicli -h / help           This short overview.
+  mochicli help <subcommand>   Detailed help for one command.
+  mochicli help all            Full reference for every command (pipe to an AI).
+  mochicli --generate-completion-script <shell>   Shell completions (zsh|bash|fish).
+
+OUTPUT FORMATS:
+  --format tsv   Tab-separated, no header (default).
+  --format csv   Comma-separated, RFC 4180, with header row.
+  --format json  Single JSON document on stdout. Errors are JSON too.
+
+  --fields f1,f2   Select fields (comma-separated, or "all").
+
+JSON OUTPUT SHAPES:
+  Returns many items -> [{...},{...}]  (empty: [])
+  Returns one item   -> {...}
+  errors             -> {"error":{"code":"...","message":"..."}} on stdout
+  Error codes: usage, not_found, ambiguous, conflict, rate_limited, auth,
+  partial, validation, no_cache, api.
+
+CONVENTIONS:
+  Exit codes: 0 success, 1 business error, 64 usage error.
+  Writes print nothing on stdout on success, except commands that create
+  something, which print its id or file name, and batch create, which
+  prints one row per card. Notices go to stderr. Every write accepts
+  --dry-run and is recorded in the write log before it is sent.
+  Decks are addressed by id or path ("SWE/Frontend/Web"; escape "/" in a
+  name as "\/"). An ambiguous name fails and lists the candidates.
+  Cards are addressed by id only; find ids with "cards search".
+  --content reads stdin when omitted. Text options are literal; pass
+  --escapes to interpret \n \t \r \\ (off by default for LaTeX).
+  Timestamps: ISO 8601 UTC.
+  The API key comes from MOCHI_API_KEY or the Keychain (service
+  mochi-api-key). It is never printed and never taken as a flag.
+
+CARD CONTENT:
+  Markdown. A line containing only "---" separates the sides of a card.
+  {{...}} marks a cloze deletion. Attachments are referenced as
+  ![](@media/<filename>). Template cards keep their values in fields,
+  addressed with --field <field-id>; see "templates show".
+
+========================================================================
+mochicli cards append
+========================================================================
+
+OVERVIEW: Append text to a card's content.
+
+USAGE: mochicli cards append [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --content <text>        The text. Read from stdin when omitted.
+  --prepend               Insert at the start instead.
+  --if-hash <hash>        Refuse the write if the card's content hash (from
+                          `cards cat --format json`) has changed. Best effort:
+                          the API has no conditional writes. Required in MCP
+                          mode.
+  -e, --escapes           Interpret \n, \t, \r and \\ in text options. Off by
+                          default so LaTeX such as \theta stays literal.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli cards archive
+========================================================================
+
+OVERVIEW: Archive a card.
+
+USAGE: mochicli cards archive [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli cards attachments add
+========================================================================
+
+OVERVIEW: Upload an attachment from stdin and print its file name.
+
+USAGE: mochicli cards attachments add [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --filename <name>       File name, such as diagram.png.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+REFERENCING:
+  Uploading does not change the content. Reference the file with
+  ![](@media/<filename>), for example with "cards append".
+
+========================================================================
+mochicli cards attachments list
+========================================================================
+
+OVERVIEW: List the attachments a card references.
+
+USAGE: mochicli cards attachments list [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          filename.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli cards attachments rm
+========================================================================
+
+OVERVIEW: Permanently remove an attachment.
+
+USAGE: mochicli cards attachments rm [<options>] <card-id> <filename>
+
+ARGUMENTS:
+  <card-id>               Card id.
+  <filename>              Attachment file name.
+
+OPTIONS:
+  --yes                   Confirm the permanent removal.
+  --force                 Remove it even though the card still references it.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli cards cat
+========================================================================
+
+OVERVIEW: Print a card's raw Markdown content.
+
+USAGE: mochicli cards cat [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --field <field-id>      Print one template field instead of the content.
+  --format <format>       json for content, fields and hash.
+  -h, --help              Show help information.
+
+JSON:
+  --format json prints {"id", "content", "fields", "hash"}. Pass the hash
+  to --if-hash on a later write to detect concurrent changes.
+
+========================================================================
+mochicli cards create
+========================================================================
+
+OVERVIEW: Create a card and print its id, or create many with --batch.
+
+USAGE: mochicli cards create [<options>]
+
+OPTIONS:
+  --deck <deck>           Deck id or path. Defaults to default_deck in the
+                          config file.
+  --content <text>        The text. Read from stdin when omitted.
+  --template <template-id>
+                          Template for a template card.
+  --field <field-id=value>
+                          A template field value. Repeatable.
+  --tag <tag>             A tag. Repeatable.
+  --batch                 Create many cards from JSON lines on stdin.
+  --yes                   Confirm a batch of more than 25 cards.
+  --format <format>       With --batch: tsv, csv or json.
+  -e, --escapes           Interpret \n, \t, \r and \\ in text options. Off by
+                          default so LaTeX such as \theta stays literal.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+BATCH:
+  --batch reads one JSON object per line from stdin:
+    {"deck": "SWE/Web", "content": "Q\n---\nA", "tags": ["x"]}
+    {"deck": "<id>", "template": "<id>", "fields": {"name": "Front"}}
+  "deck" defaults to --deck. The API has no batch endpoint, so cards are
+  created one request at a time. Prints one row per input: index, status,
+  id, error. Any failure exits 1 with code "partial". More than 25 cards
+  needs --yes.
+
+========================================================================
+mochicli cards edit
+========================================================================
+
+OVERVIEW: Edit a card by finding exact text and replacing it, inserting around it, or deleting it.
+
+USAGE: mochicli cards edit [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --find <text>           Exact text to find. Repeatable.
+  --replace <text>        Replace the match. Repeatable.
+  --insert-after <text>   Insert after the match. Repeatable.
+  --insert-before <text>  Insert before the match. Repeatable.
+  --delete                Delete the match. Repeatable.
+  --all                   Apply to every occurrence.
+  --ignore-case           Match case-insensitively.
+  --word                  Match whole words only (Unicode-aware).
+  --field <field-id>      Edit a template field instead of the content.
+  --force                 Allow removing @media/ attachment references.
+  --if-hash <hash>        Refuse the write if the card's content hash (from
+                          `cards cat --format json`) has changed. Best effort:
+                          the API has no conditional writes. Required in MCP
+                          mode.
+  -e, --escapes           Interpret \n, \t, \r and \\ in text options. Off by
+                          default so LaTeX such as \theta stays literal.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+BATCHED EDITS:
+  Repeat --find, each followed by one of --replace, --insert-after,
+  --insert-before or --delete. Each --find pairs with the action right
+  after it. Edits apply in order; if any fails, none are written.
+
+MATCHING:
+  A --find must match exactly once unless --all is given. A match may not
+  cut through a {{cloze}} marker: include the whole marker, or stay inside
+  its braces. An edit that removes an @media/ reference needs --force.
+
+========================================================================
+mochicli cards list
+========================================================================
+
+OVERVIEW: List cards in a deck, or every cached card.
+
+USAGE: mochicli cards list [<options>]
+
+OPTIONS:
+  --deck <deck>           Deck id or path. Fetches live.
+  --recursive             With --deck, include subdecks.
+  --tag <tag>             Only cards with this tag. Filtered locally.
+  --all                   Include trashed cards and cards in trashed decks.
+  --max-age <duration>    Sync the local cache first if it is older than this,
+                          such as 1h. Defaults to max_age in the config file.
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          id,name,deck,tags.
+  -h, --help              Show help information.
+
+SOURCE:
+  With --deck, cards are fetched live from the API. Without it, every card
+  comes from the local cache (see "sync").
+
+========================================================================
+mochicli cards move
+========================================================================
+
+OVERVIEW: Move a card to another deck.
+
+USAGE: mochicli cards move [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --deck <deck>           Target deck id or path.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli cards overwrite
+========================================================================
+
+OVERVIEW: Replace a card's content, or one template field.
+
+USAGE: mochicli cards overwrite [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --content <text>        The text. Read from stdin when omitted.
+  --field <field-id>      Replace one template field instead.
+  --force                 Allow removing @media/ attachment references.
+  --if-hash <hash>        Refuse the write if the card's content hash (from
+                          `cards cat --format json`) has changed. Best effort:
+                          the API has no conditional writes. Required in MCP
+                          mode.
+  -e, --escapes           Interpret \n, \t, \r and \\ in text options. Off by
+                          default so LaTeX such as \theta stays literal.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli cards restore
+========================================================================
+
+OVERVIEW: Move a trashed card back to its deck.
+
+USAGE: mochicli cards restore [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --deck <deck>           Restore into this deck instead of the original.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli cards search
+========================================================================
+
+OVERVIEW: Full-text search over name, content, fields and tags.
+
+USAGE: mochicli cards search [<options>] <query> ...
+
+ARGUMENTS:
+  <query>                 Words to search for.
+
+OPTIONS:
+  --deck <deck>           Only this deck and its subdecks.
+  --live                  Search the API instead of the cache. Needs --deck.
+  --all                   Include trashed cards and cards in trashed decks.
+  --max-age <duration>    Sync the local cache first if it is older than this,
+                          such as 1h. Defaults to max_age in the config file.
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          id,name,deck,tags.
+  -h, --help              Show help information.
+
+SEARCH:
+  Searches the local cache: every word must match, as a prefix, ranked by
+  relevance. Reports when the cache was synced on stderr. --live searches
+  the API directly instead, which needs --deck because it fetches every
+  card in scope.
+
+========================================================================
+mochicli cards show
+========================================================================
+
+OVERVIEW: Show a card's fields as a row.
+
+USAGE: mochicli cards show [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          id,name,deck,tags.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli cards tag add
+========================================================================
+
+OVERVIEW: Add tags to a card.
+
+USAGE: mochicli cards tag add [<options>] <card-id> <tag> ...
+
+ARGUMENTS:
+  <card-id>               Card id.
+  <tag>                   Tag, with or without #.
+
+OPTIONS:
+  --if-hash <hash>        Refuse the write if the card's content hash (from
+                          `cards cat --format json`) has changed. Best effort:
+                          the API has no conditional writes. Required in MCP
+                          mode.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli cards tag rm
+========================================================================
+
+OVERVIEW: Remove tags from a card.
+
+USAGE: mochicli cards tag rm [<options>] <card-id> <tag> ...
+
+ARGUMENTS:
+  <card-id>               Card id.
+  <tag>                   Tag, with or without #.
+
+OPTIONS:
+  --if-hash <hash>        Refuse the write if the card's content hash (from
+                          `cards cat --format json`) has changed. Best effort:
+                          the API has no conditional writes. Required in MCP
+                          mode.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+TAGS:
+  Only tags set on the card are removed. Inline #tags in the content are
+  part of the text; edit them with "cards edit".
+
+========================================================================
+mochicli cards trash
+========================================================================
+
+OVERVIEW: Move a card to the trash.
+
+USAGE: mochicli cards trash [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+TRASH:
+  The API cannot trash a single card, so mochicli moves it into a trashed
+  deck named "mochicli trash" and records its original deck in the write
+  log. "cards restore" moves it back.
+
+========================================================================
+mochicli cards unarchive
+========================================================================
+
+OVERVIEW: Unarchive a card.
+
+USAGE: mochicli cards unarchive [<options>] <card-id>
+
+ARGUMENTS:
+  <card-id>               Card id.
+
+OPTIONS:
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli decks archive
+========================================================================
+
+OVERVIEW: Archive a deck.
+
+USAGE: mochicli decks archive [<options>] <deck>
+
+ARGUMENTS:
+  <deck>                  Deck id or path, such as SWE/Frontend/Web.
+
+OPTIONS:
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli decks create
+========================================================================
+
+OVERVIEW: Create a deck and print its id.
+
+USAGE: mochicli decks create [<options>] <name>
+
+ARGUMENTS:
+  <name>                  Deck name.
+
+OPTIONS:
+  --parent <deck>         Parent deck id or path.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli decks list
+========================================================================
+
+OVERVIEW: List decks with their paths.
+
+USAGE: mochicli decks list [<options>]
+
+OPTIONS:
+  --tree                  Print the hierarchy as an indented tree.
+  --all                   Include trashed decks.
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          id,path,archived.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli decks move
+========================================================================
+
+OVERVIEW: Move a deck under another deck, or to the top level.
+
+USAGE: mochicli decks move [<options>] <deck>
+
+ARGUMENTS:
+  <deck>                  Deck id or path, such as SWE/Frontend/Web.
+
+OPTIONS:
+  --parent <deck>         New parent deck id or path.
+  --root                  Move to the top level.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli decks rename
+========================================================================
+
+OVERVIEW: Rename a deck.
+
+USAGE: mochicli decks rename [<options>] <deck> <name>
+
+ARGUMENTS:
+  <deck>                  Deck id or path, such as SWE/Frontend/Web.
+  <name>                  New name.
+
+OPTIONS:
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli decks show
+========================================================================
+
+OVERVIEW: Show one deck, with its card count.
+
+USAGE: mochicli decks show [<options>] <deck>
+
+ARGUMENTS:
+  <deck>                  Deck id or path, such as SWE/Frontend/Web.
+
+OPTIONS:
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          id,path,archived.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli decks trash
+========================================================================
+
+OVERVIEW: Trash a deck and everything in it.
+
+USAGE: mochicli decks trash [<options>] <deck>
+
+ARGUMENTS:
+  <deck>                  Deck id or path, such as SWE/Frontend/Web.
+
+OPTIONS:
+  --force                 Trash even when more than 25 items are affected.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+TRASH:
+  Prints how many cards and subdecks are affected, counted recursively.
+  Above 25 items it needs --force. The API cannot restore a trashed deck;
+  restore it in the Mochi app. There is no permanent deck delete. The deck
+  must be given by id or full path: no suffix or partial matches.
+
+========================================================================
+mochicli decks unarchive
+========================================================================
+
+OVERVIEW: Unarchive a deck.
+
+USAGE: mochicli decks unarchive [<options>] <deck>
+
+ARGUMENTS:
+  <deck>                  Deck id or path, such as SWE/Frontend/Web.
+
+OPTIONS:
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli due
+========================================================================
+
+OVERVIEW: List cards due for review.
+
+USAGE: mochicli due [<options>]
+
+OPTIONS:
+  --deck <deck>           Only this deck.
+  --date <YYYY-MM-DD>     Due on this date. Default: today.
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          id,name,deck,tags.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli mcp-server
+========================================================================
+
+OVERVIEW: Serve every command as an MCP tool over stdio.
+
+USAGE: mochicli mcp-server [<options>]
+
+OPTIONS:
+  -h, --help              Show help information.
+
+MCP:
+  Each command is a tool named like cards_edit that takes {"args": [...],
+  "stdin": "..."}, exactly as on the command line. Commands that print
+  records default to --format json. Writes print the record they wrote.
+  Writes that change card content or tags need --if-hash.
+
+========================================================================
+mochicli stats
+========================================================================
+
+OVERVIEW: Review statistics per deck, from the local cache.
+
+USAGE: mochicli stats [<options>]
+
+OPTIONS:
+  --deck <deck>           Only this deck and its subdecks.
+  --max-age <duration>    Sync the local cache first if it is older than this,
+                          such as 1h. Defaults to max_age in the config file.
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          deck,cards,new,due,reviews,retention.
+  -h, --help              Show help information.
+
+FIELDS:
+  due counts cards whose last review's due date has passed. retention is
+  remembered / reviews. avg_duration is seconds per review, over reviews
+  that recorded one.
+
+========================================================================
+mochicli sync
+========================================================================
+
+OVERVIEW: Refresh the local cache used by search, list and stats.
+
+USAGE: mochicli sync [<options>]
+
+OPTIONS:
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          decks,cards,synced_at.
+  -h, --help              Show help information.
+
+SYNC:
+  The API cannot list changes, so a sync fetches every deck and card. The
+  new snapshot replaces the old one only when complete. Writes made with
+  mochicli update the cache as they go.
+
+========================================================================
+mochicli templates create
+========================================================================
+
+OVERVIEW: Create a template and print its id.
+
+USAGE: mochicli templates create [<options>] <name>
+
+ARGUMENTS:
+  <name>                  Template name, 1 to 64 characters.
+
+OPTIONS:
+  --content <text>        The text. Read from stdin when omitted.
+  --field <field-id=Name>
+                          A field. Repeatable.
+  -e, --escapes           Interpret \n, \t, \r and \\ in text options. Off by
+                          default so LaTeX such as \theta stays literal.
+  --dry-run               Print the resolved ids and requests instead of sending
+                          them.
+  -h, --help              Show help information.
+
+CONTENT:
+  Reference fields in the content as << Name >>. The API has no template
+  update or delete.
+
+========================================================================
+mochicli templates list
+========================================================================
+
+OVERVIEW: List templates and their field ids.
+
+USAGE: mochicli templates list [<options>]
+
+OPTIONS:
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          id,name,fields.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli templates show
+========================================================================
+
+OVERVIEW: Show one template.
+
+USAGE: mochicli templates show [<options>] <template-id>
+
+ARGUMENTS:
+  <template-id>           Template id.
+
+OPTIONS:
+  --format <format>       Output format: tsv, csv, json. (default: tsv)
+  --fields <fields>       Fields to print, comma-separated, or "all". Default:
+                          id,name,fields.
+  -h, --help              Show help information.
+
+========================================================================
+mochicli version
+========================================================================
+
+OVERVIEW: Print the version.
+
+USAGE: mochicli version [<options>]
+
+OPTIONS:
+  --json                  Print {"version", "go"}.
+  -h, --help              Show help information.
