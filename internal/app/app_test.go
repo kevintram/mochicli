@@ -323,3 +323,10 @@ func TestJSONErrorsFollowParsedFormat(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q", code, out)
 	}
 }
+
+func TestGroupHelpFlag(t *testing.T) {
+	h := newHarness(t)
+	if got := h.ok("cards", "--help"); !strings.Contains(got, "SUBCOMMANDS") {
+		t.Fatalf("cards --help = %q", got)
+	}
+}

@@ -227,6 +227,9 @@ func (a *App) run(ctx context.Context, argv []string) error {
 	cmd, rest := lookup(argv)
 	if cmd == nil {
 		if g := groupFor(argv); g != "" {
+			if n := len(strings.Fields(g)); len(argv) == n+1 && (argv[n] == "-h" || argv[n] == "--help") {
+				argv = argv[:n]
+			}
 			if len(argv) > len(strings.Fields(g)) {
 				return usageErr("unknown command `mochicli %s`; see `mochicli help %s`", strings.Join(argv[:len(strings.Fields(g))+1], " "), g)
 			}
