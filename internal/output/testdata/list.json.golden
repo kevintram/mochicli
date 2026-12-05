@@ -1,0 +1,19 @@
+[
+  {
+    "body": "line one\nline \\two",
+    "id": "a1",
+    "n": 3,
+    "name": "Tab\there",
+    "tags": [
+      "x",
+      "y"
+    ]
+  },
+  {
+    "body": null,
+    "id": "b2",
+    "n": 0,
+    "name": "Comma, \"quoted\"",
+    "tags": []
+  }
+]
